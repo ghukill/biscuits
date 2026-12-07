@@ -159,9 +159,9 @@ def test_file_names_are_cleaned(given, kept):
     assert writes._file_name(given) == kept
 
 
-def test_the_only_delete_is_for_one_task():
-    # Deleting a task (#3464) is the one delete; files can't be removed.
-    assert [n for n in dir(writes) if n.startswith(("delete", "remove", "detach"))] == ["delete_task"]
+def test_files_cant_be_removed():
+    # The deletes are one task (#3464) and one membership (#3469); files can't be removed.
+    assert [n for n in dir(writes) if n.startswith(("delete", "remove", "detach"))] == ["delete_task", "remove_member"]
 
 
 class _Recorder(BaseHTTPRequestHandler):

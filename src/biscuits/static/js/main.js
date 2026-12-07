@@ -10,6 +10,7 @@ import { viewAccount, viewAdmin } from "./admin.js";
 import { popoverOpen, closePopover, toast } from "./ui.js";
 import { picked, onPicks, clearPicks, setPicks, paintPicks, unpick } from "./select.js";
 import { viewBulk } from "./bulk.js";
+import { viewNewProject, viewProjectSettings } from "./projects.js";
 
 const view = $("#view");
 let lastKey = "";
@@ -18,7 +19,8 @@ function routeKey(rt) { return `${rt.name}:${rt.id || ""}:${rt.name === "project
 
 // These fetch their own data and hold forms: store changes mustn't redraw them.
 // The bulk edit screen holds a half-filled form too.
-const OWN_DATA = new Set(["log", "admin", "account", "bulk"]);
+// So do the project settings screens (#3469).
+const OWN_DATA = new Set(["log", "admin", "account", "bulk", "settings", "newproject"]);
 
 function renderView(rt) {
   if (rt.name !== "all") unmountAll();
@@ -33,6 +35,8 @@ function renderView(rt) {
     case "admin": return viewAdmin(view);
     case "account": return viewAccount(view);
     case "bulk": return viewBulk(view, rt.q);
+    case "settings": return viewProjectSettings(view, rt.id, rt.q);
+    case "newproject": return viewNewProject(view);
     default: return viewHome(view);
   }
 }
@@ -78,8 +82,9 @@ function render({ paneOnly } = {}) {
 
 function titleFor(rt) {
   if (rt.name === "project") return (S.projects.get(rt.id) || {}).name || "Project";
+  if (rt.name === "settings") return `${(S.projects.get(rt.id) || {}).name || "Project"} settings`;
   if (rt.name === "people") return (S.users.get(rt.id) || {}).name || "People";
-  return { bulk: "Bulk edit", my: "My tasks", all: "All tasks", search: "Search", log: "Write log", archived: "Archived projects", admin: "Accounts", account: "My account" }[rt.name] || "Home";
+  return { bulk: "Bulk edit", newproject: "New project", my: "My tasks", all: "All tasks", search: "Search", log: "Write log", archived: "Archived projects", admin: "Accounts", account: "My account" }[rt.name] || "Home";
 }
 
 // ---------- sidebar ----------
@@ -95,8 +100,11 @@ function paintSidebar(rt) {
     link("/my", ICON.mine, "My tasks", rt.name === "my" || (rt.name === "people" && rt.id === S.meId), `<span class="n">${mine}</span>`) +
     link("/all", ICON.list, "All tasks", rt.name === "all");
   const projects = activeProjects().sort((a, b) => liveProject(b.id) - liveProject(a.id) || a.name.localeCompare(b.name));
+  // Shown unless OpenProject says this person can't create projects (#3469).
+  $("#side-new-project").innerHTML = S.snap.can_create_projects === false ? ""
+    : `<a href="${href("/projects/new")}" data-nav class="side-h-btn ${rt.name === "newproject" ? "active" : ""}" title="New project" aria-label="New project">${ICON.plus}</a>`;
   $("#side-projects").innerHTML = projects.map((p) =>
-    `<a href="${href(`/project/${p.id}`)}" data-nav class="${rt.name === "project" && rt.id === p.id ? "active" : ""}" title="${esc(p.name)}">
+    `<a href="${href(`/project/${p.id}`)}" data-nav class="${(rt.name === "project" || rt.name === "settings") && rt.id === p.id ? "active" : ""}" title="${esc(p.name)}">
       <span class="pdot" style="--h:${hue(p.name)}"></span><span class="nm">${esc(p.name)}</span>${liveProject(p.id) && !S.writes.all_projects ? `<span class="live-tag">live</span>` : ""}<span class="n">${open.get(p.id) || ""}</span></a>`).join("");
   const nArchived = archivedProjects().length + archivedInOP().length;
   $("#side-foot").innerHTML = (nArchived ? link("/archived", ICON.archive, "Archived projects", rt.name === "archived") : "") +

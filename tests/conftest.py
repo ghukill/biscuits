@@ -41,6 +41,15 @@ def attachment(id=5, name="shot.png", ctype="image/png", size=4):
                        "downloadLocation": {"href": f"/api/v3/attachments/{id}/content"}}}
 
 
+def membership(id, project, user, name, role_ids, role_names=None, editable=True):
+    names = role_names or {3: "Member", 5: "Project admin"}
+    return {"_type": "Membership", "id": id,
+            "_links": {"project": {"href": f"/api/v3/projects/{project}", "title": "P"},
+                       "principal": {"href": f"/api/v3/users/{user}", "title": name},
+                       "roles": [{"href": f"/api/v3/roles/{r}", "title": names.get(r)} for r in role_ids],
+                       **({"update": {"href": f"/api/v3/memberships/{id}/form"}} if editable else {})}}
+
+
 def collection(*els):
     return {"total": len(els), "_embedded": {"elements": list(els)}}
 
@@ -66,6 +75,12 @@ class StubOP:
         self.attachments = {}    # id -> (metadata, bytes); listed on every work package
         self.uploads = []        # (path, raw multipart body, content type)
         self.redirect_content = None  # send /content requests here instead
+        # Project management (#3469)
+        self.capabilities = {}   # (action, context) -> True/False; anything else: /capabilities is a 404
+        self.roles = [{"id": 3, "name": "Member"}, {"id": 5, "name": "Project admin"},
+                      {"id": 1, "name": "Non member"}]
+        self.memberships = {}    # id -> membership element (see membership())
+        self.role_filters_ok = True  # False: /roles refuses filters, like an older build
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -78,6 +93,10 @@ class StubOP:
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+
+            def _query(self, name):
+                from urllib.parse import parse_qs, urlsplit
+                return (parse_qs(urlsplit(self.path).query).get(name) or [""])[0]
 
             def _key(self):
                 raw = (self.headers.get("Authorization") or "").removeprefix("Basic ")
@@ -132,6 +151,24 @@ class StubOP:
                     return self.wfile.write(data)
                 if path == "/projects":
                     return self._send(collection({"id": 1, "name": "P", "active": True}))
+                if path == "/capabilities":
+                    flt = {k: v["values"][0] for f in json.loads(self._query("filters")) for k, v in f.items()}
+                    key = (flt.get("action"), flt.get("context"))
+                    if key not in stub.capabilities:
+                        return self._send({"message": "not found"}, 404)
+                    return self._send({"total": int(stub.capabilities[key]), "_embedded": {"elements": []}})
+                if path == "/roles":
+                    if self._query("filters") and not stub.role_filters_ok:
+                        return self._send({"message": "bad filter"}, 400)
+                    return self._send(collection(*stub.roles))
+                if path == "/memberships":
+                    flt = json.loads(self._query("filters") or "[]")
+                    pid = int(flt[0]["project"]["values"][0]) if flt else None
+                    return self._send(collection(*[m for m in stub.memberships.values()
+                                                   if pid is None or m["_links"]["project"]["href"].endswith(f"/{pid}")]))
+                if path.startswith("/memberships/"):
+                    m = stub.memberships.get(int(path.split("/")[2]))
+                    return self._send(m) if m else self._send({"message": "not found"}, 404)
                 if path.startswith("/projects/") and path.endswith("/work_packages"):
                     return self._send(collection(*[wp(n, n) for n in (1, 2) if sees(n)]))
                 if path.startswith("/projects/") and path.endswith("/available_assignees"):
@@ -150,8 +187,13 @@ class StubOP:
                     return self._send(collection({"_type": "User", "id": 7, "name": "Pat"},
                                                  {"_type": "User", "id": 8, "name": "Old Author"}))
                 if path == "/principals":
-                    return self._send(collection({"_type": "User", "id": who["id"], "name": who["name"]},
-                                                 {"_type": "Group", "id": 90, "name": "A group"}))
+                    if who:
+                        return self._send(collection({"_type": "User", "id": who["id"], "name": who["name"]},
+                                                     {"_type": "Group", "id": 90, "name": "A group"}))
+                    return self._send(collection({"_type": "User", "id": 7, "name": "Pat"},
+                                                 {"_type": "Group", "id": 90, "name": "A group"},
+                                                 {"_type": "User", "id": 8, "name": "Old Author", "status": "locked"},
+                                                 {"_type": "User", "id": 11, "name": "Robin"}))
                 if path == "/users/me":
                     if who:
                         return self._send({"id": who["id"], "name": who["name"], "admin": bool(who.get("admin"))})
@@ -181,6 +223,24 @@ class StubOP:
                     return
                 if self.path.endswith("/users"):
                     return self._send({"_type": "User", "id": 50, "name": "New Person"})
+                path = self.path.split("?")[0].removeprefix("/api/v3")
+                if path == "/projects" and self.command == "POST":
+                    return self._send({"_type": "Project", "id": 60, "name": body["name"], "active": True,
+                                       "identifier": body["identifier"], "_links": {"update": {"href": "x"}}}, 201)
+                if path.startswith("/projects/") and self.command == "PATCH":
+                    return self._send({"_type": "Project", "id": int(path.split("/")[2]), "active": True,
+                                       "name": body.get("name", "P"), "identifier": "p",
+                                       "_links": {"update": {"href": "x"}}})
+                if path == "/memberships" and self.command == "POST":
+                    mid = max(stub.memberships, default=100) + 1
+                    pid = int(body["_links"]["project"]["href"].rsplit("/", 1)[1])
+                    uid = int(body["_links"]["principal"]["href"].rsplit("/", 1)[1])
+                    names = {r["id"]: r["name"] for r in stub.roles}
+                    stub.memberships[mid] = membership(mid, pid, uid, f"User {uid}",
+                                                       [int(r["href"].rsplit("/", 1)[1]) for r in body["_links"]["roles"]], names)
+                    return self._send(stub.memberships[mid], 201)
+                if path.startswith("/memberships/"):
+                    return self._send(stub.memberships.get(int(path.split("/")[2])) or {})
                 self._send(wp(1, 1, subject="Changed"))
 
             do_PATCH = do_POST = do_DELETE = _write

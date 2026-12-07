@@ -195,7 +195,7 @@ export function viewProject(el, pid, q) {
       <div class="vtitle"><span class="ptile-ic big" style="--h:${hue(p.name)}">${ICON.list}</span><div>
         <h1>${esc(p.name)} <span class="p-mode ${live ? "live" : "preview"}" title="${live ? "Edits here are saved to OpenProject" : "Edits here are a preview only (not saved)"}">${live ? "Live" : "Preview"}</span></h1>
         <div class="tabs"><a href="${href(`/project/${pid}`)}" data-nav class="${board ? "" : "on"}">${ICON.list} List</a><a href="${href(`/project/${pid}`, { view: "board" })}" data-nav class="${board ? "on" : ""}">${ICON.board} Board</a></div></div></div>
-      <div class="vtools">${compButton("project")}${p.active && (p.can_manage || S.account?.is_admin) ? `<button class="btn sm" id="archive-btn" type="button">${ICON.archive} ${archived ? "Unarchive" : "Archive"}</button>` : ""}<a class="btn sm" href="${esc(S.snap.op_url)}/projects/${esc(p.identifier)}/work_packages" target="_blank" rel="noopener">${ICON.ext} OpenProject</a></div>
+      <div class="vtools">${compButton("project")}${p.active && (p.can_manage || S.account?.is_admin) ? `<button class="btn sm" id="archive-btn" type="button">${ICON.archive} ${archived ? "Unarchive" : "Archive"}</button>` : ""}<a class="btn sm" href="${href(`/project/${pid}/settings`)}" data-nav title="Name, description and members">${ICON.gear} Settings</a><a class="btn sm" href="${esc(S.snap.op_url)}/projects/${esc(p.identifier)}/work_packages" target="_blank" rel="noopener">${ICON.ext} OpenProject</a></div>
     </div>
     <div class="vbody ${board ? "board-wrap" : ""}" id="list"></div>`);
   if (fresh) {

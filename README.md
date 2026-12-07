@@ -121,7 +121,8 @@ they touch is in `[writes] projects` (a list of ids, or `"*"` for all). Otherwis
 they apply in the browser as a preview and vanish on reload. New configs start
 in preview. Every attempt is logged.
 
-**Deleting a task** is the one delete. Use the trash button in the task pane, then
+**Deleting a task** is one of only two deletes (the other is taking someone out
+of a project, below). Use the trash button in the task pane, then
 confirm. It's permanent: OpenProject deletes the task with its comments and files,
 and there's no undo. Only one task at a time, only in write-enabled projects, and
 OpenProject checks the person's own delete permission. A task with subtasks can't
@@ -150,6 +151,34 @@ private copy for five minutes.
 biscuits writes status    # is the gate open? what's been sent?
 biscuits writes log -n 50
 ```
+
+## Projects
+
+People can manage projects from biscuits instead of going to OpenProject (#3469).
+Everything goes out with the person's own key, so OpenProject's own permissions
+decide who may do what, and it all passes the `[writes]` gate and the write log.
+
+- **New project:** the **+** next to "Projects" in the sidebar. It makes a blank,
+  private project with a name, an identifier (suggested from the name, and fixed
+  after that) and an optional description. Whoever creates it becomes its
+  **Project admin**: OpenProject adds a non-admin creator itself, and biscuits adds
+  the creator (or gives them the role) if it didn't. A new project can't already be
+  in a `[writes] projects` list, so creating one needs `projects = "*"`. Needs
+  OpenProject's "Create project" permission; the **+** is hidden from people
+  OpenProject says don't have it.
+- **Project settings:** the **Settings** button on any project, new or old. Edit
+  the name and description ("Edit project" permission). Add people or groups with a
+  role (optionally emailing them), change their roles, or remove them ("Manage
+  members"). A project always keeps at least one Project admin, so the last one
+  can't be removed or lose the role. Removing someone leaves their tasks as they
+  are.
+- **Not done here:** deleting projects, changing the identifier, making a project
+  public, or sub-projects. Archiving works as before (a biscuits flag). MCP has no
+  project tools.
+
+biscuits asks OpenProject what each person may do (`/api/v3/capabilities`) to hide
+controls they can't use. If OpenProject can't say, the controls show and
+OpenProject refuses with its own message.
 
 ## The agent account
 
@@ -397,6 +426,7 @@ uv run biscuits --config ./dev/config.toml serve
 | `tokens.py` | API tokens for MCP clients (hashes only) |
 | `snapshot.py` | Per-account snapshot caches, with Asana-section detection |
 | `db.py`, `migrations/` | biscuits' own SQLite database and its Alembic migrations |
+| `projects.py` | Project settings and members, read with the person's key (the changes are in `writes.py`) |
 | `archive.py` | Archived projects (a biscuits flag; OpenProject isn't touched) |
 | `sections.py` | The order of each project's sections (stored in biscuits; OpenProject isn't touched) |
 | `static/`, `templates/` | The single-page UI |
