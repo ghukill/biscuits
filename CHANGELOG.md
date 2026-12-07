@@ -3,6 +3,24 @@
 Each release of biscuits, newest first. A release is the only thing that changes
 the version, and every release goes to prod. See "Releases" in `README.md`.
 
+## 0.10.0 (2026-12-07)
+
+- **Manage projects in biscuits** (#3469). Click the **+** next to "Projects" in
+  the sidebar to create a new, blank project. You become its Project admin. Every
+  project now has a **Settings** button, where you can change its name and
+  description, add people or groups and choose their role, change someone's role,
+  or take them out of the project. A project always keeps at least one Project
+  admin. What you can do depends on your OpenProject permissions. Projects can't
+  be deleted from biscuits, and archiving works as before.
+
+Behind the scenes:
+
+- Project and member changes go through the same write check and write log as
+  every other change, with each person's own OpenProject key. Creating a project
+  needs writes turned on for every project.
+- Taking someone out of a project is the second kind of delete, after deleting a
+  task. Bots and agents (MCP) have no project tools.
+
 ## 0.9.0 (2026-11-14)
 
 - **Delete a task** (#3464). Open a task and click the trash can at the top of
