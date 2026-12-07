@@ -13,6 +13,8 @@ router picks the view:
   /log              Write log (what biscuits sent / would have sent)
   /archived         Archived projects
   /bulk?ids=        Bulk edit the selected tasks
+  /projects/new     Create a project
+  /project/<id>/settings  A project's details and members
 Any of them accept ?task=<id> to open the task detail pane.
 
 JSON API:
@@ -27,6 +29,13 @@ JSON API:
   POST /api/wp/<id>/comment  Add a comment          } live only for allow-listed
   POST /api/wp               Create a task/subtask  } projects, else preview
   GET  /api/assignees/<pid>  Who can be assigned in a project
+  POST /api/projects                 Create a project            } project management
+  GET  /api/project/<id>/settings    Details, members and roles  } (#3469), gated
+  POST /api/project/<id>             Edit name and description   } and logged by
+  GET  /api/project/<id>/candidates  Who could be added          } writes.py; OP
+  POST /api/project/<id>/members     Add a member                } checks the
+  POST /api/membership/<id>          Change a member's roles     } person's own
+  POST /api/membership/<id>/remove   Take a member out           } permissions
   GET  /api/writes           Recent write-log entries (admins: everyone's; others: their own)
   POST /api/project/<id>/archive   Archive or unarchive (biscuits only, not sent to OP)
   POST /api/project/<id>/sections  Add a section (gated by writes.py, like a task)
@@ -43,7 +52,7 @@ import urllib.parse
 from flask import Blueprint, Response, g, jsonify, render_template, request, url_for
 from flask_login import current_user
 
-from . import accounts, archive, client, opadmin, sections, snapshot, writes
+from . import accounts, archive, client, opadmin, projects, sections, snapshot, writes
 
 bp = Blueprint(
     "biscuits",
@@ -82,6 +91,8 @@ def index():
 
 @bp.get("/<any(home, my, all, search, log, archived, admin, account, bulk):view>")
 @bp.get("/project/<int:pid>")
+@bp.get("/project/<int:pid>/settings")
+@bp.get("/projects/new")
 @bp.get("/people/<int:uid>")
 def views(**_):
     return _shell()
@@ -392,3 +403,88 @@ def api_writes():
     entries = writes.recent(200, None if current_user.is_admin else current_user.id)
     return jsonify(entries=entries, writes=_gate_info())
 
+
+
+# ---------- project management (#3469) ----------
+
+def _project_write(fn, *args):
+    """Run a project or membership write and answer as JSON. A 401 means OpenProject
+    refused the person's key, which the app handles everywhere the same way."""
+    try:
+        out = fn(current_op(), *args)
+    except writes.WriteError as e:
+        if e.status == 401:
+            raise client.OPError(str(e), status=401) from e
+        return None, (jsonify(ok=False, error=str(e)), e.status if 400 <= e.status < 600 else 400)
+    return out, None
+
+
+def _not_found(err):
+    if err.status in (403, 404):
+        return jsonify(ok=False, error="You don't have access to this project."), 404
+    raise err
+
+
+@bp.get("/api/project/<int:pid>/settings")
+def api_project_settings(pid):
+    try:
+        return jsonify(ok=True, **projects.settings(current_op(), pid, current_user.op_user_id))
+    except client.OPError as err:
+        return _not_found(err)
+
+
+@bp.get("/api/project/<int:pid>/candidates")
+def api_project_candidates(pid):
+    try:
+        return jsonify(ok=True, people=projects.candidates(current_op(), pid))
+    except client.OPError as err:
+        return _not_found(err)
+    except writes.WriteError as e:
+        return jsonify(ok=False, error=str(e)), e.status if 400 <= e.status < 600 else 400
+
+
+@bp.post("/api/projects")
+def api_create_project():
+    f = request.get_json(silent=True) or {}
+    fields = {k: f.get(k) for k in ("name", "identifier", "description")}
+    try:
+        out, note = projects.create(current_op(), fields, current_user.op_user_id)
+    except writes.WriteError as e:
+        if e.status == 401:
+            raise client.OPError(str(e), status=401) from e
+        return jsonify(ok=False, error=str(e)), e.status if 400 <= e.status < 600 else 400
+    res = out.get("result")
+    prow = snapshot.upsert_project(current_user.id, res) if out["sent"] and isinstance(res, dict) and res.get("id") else None
+    return jsonify(ok=True, sent=out["sent"], reason=out["reason"], project=prow, note=note)
+
+
+@bp.post("/api/project/<int:pid>")
+def api_update_project(pid):
+    changes = (request.get_json(silent=True) or {}).get("changes") or {}
+    out, err = _project_write(writes.update_project, pid, changes)
+    if err:
+        return err
+    res = out.get("result")
+    prow = snapshot.upsert_project(current_user.id, res) if out["sent"] and isinstance(res, dict) and res.get("id") else None
+    return jsonify(ok=True, sent=out["sent"], reason=out["reason"], project=prow)
+
+
+@bp.post("/api/project/<int:pid>/members")
+def api_add_member(pid):
+    f = request.get_json(silent=True) or {}
+    out, err = _project_write(writes.add_member, pid, f.get("principal_id"), f.get("principal_type"),
+                              f.get("role_ids"), f.get("notify") is True)
+    return err or jsonify(ok=True, sent=out["sent"], reason=out["reason"])
+
+
+@bp.post("/api/membership/<int:mid>")
+def api_member_roles(mid):
+    f = request.get_json(silent=True) or {}
+    out, err = _project_write(writes.set_member_roles, mid, f.get("role_ids"), f.get("notify") is True)
+    return err or jsonify(ok=True, sent=out["sent"], reason=out["reason"])
+
+
+@bp.post("/api/membership/<int:mid>/remove")
+def api_remove_member(mid):
+    out, err = _project_write(writes.remove_member, mid)
+    return err or jsonify(ok=True, sent=out["sent"], reason=out["reason"])

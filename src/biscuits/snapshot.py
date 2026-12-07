@@ -123,6 +123,13 @@ def make_row(e, status_meta, prio_meta):
     }
 
 
+def project_row(p):
+    """A project as the UI needs it. can_manage: OpenProject lets this person edit it."""
+    return {"id": p["id"], "name": p["name"], "identifier": p.get("identifier"),
+            "active": p.get("active"),
+            "can_manage": "update" in (p.get("_links") or {})}
+
+
 def _metas(statuses, priorities):
     status_meta = {
         s["id"]: {
@@ -178,12 +185,10 @@ def _fetch(op):
         people.setdefault(me["id"], {"id": me["id"], "name": me.get("name"), "status": me.get("status")})
     return {
         "work_packages": [make_row(e, status_meta, prio_meta) for e in wps],
-        "projects": [
-            {"id": p["id"], "name": p["name"], "identifier": p.get("identifier"),
-             "active": p.get("active"),
-             "can_manage": "update" in (p.get("_links") or {})}
-            for p in projects
-        ],
+        "projects": [project_row(p) for p in projects],
+        # True, False, or None when OpenProject can't say (then the button shows
+        # and OpenProject decides). #3469
+        "can_create_projects": client.capable(op, "projects/create", "g", me.get("id")),
         "statuses": [dict(id=k, **v) for k, v in status_meta.items()],
         "priorities": [dict(id=k, **v) for k, v in prio_meta.items()],
         "types": [{"id": t["id"], "name": t["name"]} for t in types],
@@ -294,6 +299,22 @@ def upsert(uid, e):
             else:
                 wps.append(row)
     return row
+
+
+def upsert_project(uid, p):
+    """Patch (or add) one project in this account's snapshot after a live write."""
+    prow = project_row(p)
+    st = _state(uid)
+    with st.lock:
+        if st.data is not None:
+            ps = st.data["projects"]
+            for i, r in enumerate(ps):
+                if r["id"] == prow["id"]:
+                    ps[i] = prow
+                    break
+            else:
+                ps.append(prow)
+    return prow
 
 
 def drop(wp_id):

@@ -10,6 +10,8 @@ export function route() {
   const q = new URLSearchParams(location.search);
   let m;
   if ((m = path.match(/^\/project\/(\d+)$/))) return { name: "project", id: +m[1], q };
+  if ((m = path.match(/^\/project\/(\d+)\/settings$/))) return { name: "settings", id: +m[1], q };
+  if (path === "/projects/new") return { name: "newproject", q };
   if ((m = path.match(/^\/people\/(\d+)$/))) return { name: "people", id: +m[1], q };
   const name = path.slice(1) || "home";
   return { name: ["home", "my", "all", "search", "log", "archived", "admin", "account", "bulk"].includes(name) ? name : "home", q };

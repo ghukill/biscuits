@@ -111,3 +111,26 @@ class OP:
             if not els or page * page_size >= d.get("total", 0):
                 return out
             page += 1
+
+
+def capable(op, action, context, principal_id):
+    """Does OpenProject say this person may do `action` (e.g. "projects/create")
+    in `context` ("g" for global, "p<id>" for a project)? True or False, or None
+    when OpenProject can't say (an older build, or no permission to ask), and
+    then the caller shows the control and lets OpenProject decide when it's used.
+
+    A read through /capabilities, so it's still a GET."""
+    if principal_id is None:
+        return None
+    filters = json.dumps([{"action": {"operator": "=", "values": [action]}},
+                          {"principal": {"operator": "=", "values": [str(principal_id)]}},
+                          {"context": {"operator": "=", "values": [context]}}])
+    try:
+        d = op.get("/capabilities", {"filters": filters, "pageSize": 1})
+    except OPError as e:
+        if e.status == 401:
+            raise
+        return None
+    if not isinstance(d.get("total"), int):
+        return None
+    return d["total"] > 0

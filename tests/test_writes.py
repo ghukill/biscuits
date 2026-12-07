@@ -62,9 +62,14 @@ def test_write_log_is_private_and_excludes_the_key(write_config, op, conn):
 
 # ---------- deleting a task (#3464) ----------
 
-def test_the_only_delete_is_delete_task():
+def test_the_only_deletes_are_a_task_and_a_membership():
+    """Two HTTP DELETEs, both web app only: one task (#3464), and taking someone out
+    of a project (#3469). Nothing deletes a project."""
     assert not hasattr(writes, "delete")
     assert [n for n in dir(writes) if "delete" in n.lower()] == ["delete_task"]
+    assert [n for n in dir(writes) if "remove" in n.lower()] == ["remove_member"]
+    src = open(writes.__file__).read()
+    assert src.count('"DELETE"') == 2 and 'f"/projects/{int(pid)}", None' not in src
 
 
 def test_delete_sends_a_bare_delete_and_logs_the_name(write_config, op, conn):
