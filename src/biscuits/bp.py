@@ -95,6 +95,7 @@ def index():
 @bp.get("/project/<int:pid>/settings")
 @bp.get("/projects/new")
 @bp.get("/people/<int:uid>")
+@bp.get("/task/<int:wp_id>")
 def views(**_):
     return _shell()
 

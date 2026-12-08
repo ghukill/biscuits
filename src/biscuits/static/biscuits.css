@@ -382,6 +382,13 @@ a.att:hover { background: var(--accent-soft); }
 .act.change .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; margin: 0 .55rem 0 .3rem; transform: translateY(-1px); }
 .p-compose { display: flex; align-items: flex-end; gap: .6rem; padding: .7rem 1rem; border-top: 1px solid var(--line); background: var(--bg); flex: none; }
 .p-compose:empty { display: none; }
+/* A quiet footer under the comment box (#3467): the task number, when it changed,
+   and the link into OpenProject. It also lifts the comment box off the bottom edge. */
+.p-foot { display: flex; align-items: center; gap: .75rem; padding: .5rem 1rem .75rem; font-size: .76rem; color: var(--muted); background: var(--bg); border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); flex: none; }
+.p-foot:empty { display: none; }
+.p-foot a { color: var(--muted); display: inline-flex; align-items: center; gap: .25rem; }
+.p-foot a:hover { color: var(--accent); }
+.p-foot svg { width: 12px; height: 12px; }
 .p-comment { flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: .45rem .7rem; font: inherit; color: var(--text); background: var(--panel); outline: 0; resize: none; max-height: 220px; }
 .p-comment:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .p-empty { padding: 3rem 1.5rem; color: var(--muted); text-align: center; }
@@ -629,3 +636,15 @@ body.picking .toasts { bottom: 5rem; }
 .avatar.grp { background: var(--bg-2); color: var(--muted); }
 .avatar.grp svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .role-picks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+
+/* ---------- task page (#3467): the pane, moved into the main view ----------
+   It fills the main area edge to edge, like a project's task list. */
+body.task-page, body.task-page.pane-open { grid-template-columns: var(--side-w) minmax(0, 1fr) 0; }
+body.task-page .view { display: flex; overflow: hidden; }
+body.task-page .pane { position: static; transform: none; flex: 1; width: auto; border: 0; box-shadow: none; }
+body.task-page .p-top { padding: .6rem 1.6rem; }
+body.task-page .p-scroll { padding: .6rem 1.6rem 2rem; }
+body.task-page .p-compose, body.task-page .p-foot { padding-left: 1.6rem; padding-right: 1.6rem; }
+@media (max-width: 700px) {
+  body.task-page .p-top, body.task-page .p-scroll, body.task-page .p-compose, body.task-page .p-foot { padding-left: 1rem; padding-right: 1rem; }
+}

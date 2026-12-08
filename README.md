@@ -25,6 +25,18 @@ one instead. It fetches everything (pages side by side) and is the only way to
 notice tasks deleted in OpenProject, or ones you can no longer see. If
 OpenProject ever refuses the quick filter, biscuits falls back to a full sync.
 
+## The task pane and task pages
+
+Clicking a task opens it in a pane on the right (`?task=<id>` on any view). The
+expand button at the top of the pane opens the same task as a page of its own,
+at `/task/<id>`; Ctrl/Cmd-click opens it in a new tab. On a task page, the panel
+button goes back to the view it came from with the task in the side pane, and
+the close button (or Esc) goes back without it. Opened from a link, it goes back
+to the task's project. The copy-link button copies whichever form you're on.
+
+The footer under the comment box shows the task's number and when it last
+changed, and holds the "Open in OpenProject" link.
+
 ## Install
 
 Requires [uv](https://docs.astral.sh/uv/). Python 3.11+ is handled by uv.
@@ -214,6 +226,13 @@ With `[agent] mcp_url` and `mcp_token_file`, the session reaches OpenProject thr
 a biscuits server's MCP endpoint, below, as that token's account. It uses `biscuits
 mcp`, which reads the token from the file, so the token isn't copied anywhere. Without them it
 uses `biscuits mcp-direct`, straight to OpenProject.
+
+The session opens with the project's **On Deck** tasks: the open tasks directly
+under a top-level `[On Deck]` section. It reads each one, and its comments, before
+greeting, then suggests which to take first. It can only work on tasks assigned to
+it, so it flags any On Deck task that isn't. The rest of its assigned tasks follow.
+Finished tasks are left out. `biscuits agent --dry-run` prints the opening message
+without starting a session.
 
 The session runs as your own Unix user, so the agent's permissions are limited in
 OpenProject but not on this machine. It's told not to use other credentials, but
