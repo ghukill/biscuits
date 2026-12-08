@@ -637,13 +637,14 @@ body.picking .toasts { bottom: 5rem; }
 .avatar.grp svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .role-picks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 
-/* ---------- task page (#3467): the pane, moved into the main view ---------- */
+/* ---------- task page (#3467): the pane, moved into the main view ----------
+   It fills the main area edge to edge, like a project's task list. */
 body.task-page, body.task-page.pane-open { grid-template-columns: var(--side-w) minmax(0, 1fr) 0; }
-body.task-page .view { display: flex; justify-content: center; padding: 1.2rem 1.4rem 0; overflow: hidden; }
-body.task-page .pane { position: static; transform: none; width: 100%; max-width: 880px; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; box-shadow: var(--shadow); }
-body.task-page .p-scroll { padding: .6rem 2.2rem 2rem; }
+body.task-page .view { display: flex; overflow: hidden; }
+body.task-page .pane { position: static; transform: none; flex: 1; width: auto; border: 0; box-shadow: none; }
+body.task-page .p-top { padding: .6rem 1.6rem; }
+body.task-page .p-scroll { padding: .6rem 1.6rem 2rem; }
+body.task-page .p-compose, body.task-page .p-foot { padding-left: 1.6rem; padding-right: 1.6rem; }
 @media (max-width: 700px) {
-  body.task-page .view { padding: 0; }
-  body.task-page .pane { border-radius: 0; border-left: 0; border-right: 0; }
-  body.task-page .p-scroll { padding: .4rem 1rem 1.5rem; }
+  body.task-page .p-top, body.task-page .p-scroll, body.task-page .p-compose, body.task-page .p-foot { padding-left: 1rem; padding-right: 1rem; }
 }
