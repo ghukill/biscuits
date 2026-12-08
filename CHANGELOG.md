@@ -3,6 +3,35 @@
 Each release of biscuits, newest first. A release is the only thing that changes
 the version, and every release goes to prod. See "Releases" in `README.md`.
 
+## 0.11.0 (2026-12-07)
+
+- **Biscuits keeps itself up to date** (#3473). You no longer need to remember
+  to sync. An open biscuits tab checks OpenProject on its own every minute and a
+  half while you're looking at it, when you come back to it, and a couple of
+  seconds after you save a change. Each check fetches only what changed, so it
+  takes about a second instead of up to half a minute. The sync button is still
+  there for an immediate check. Once an hour biscuits also does a complete
+  refresh, which catches tasks deleted in OpenProject.
+- **Open a task as a full page** (#3467). The new expand button at the top of a
+  task's panel opens it as a page that fills the screen, at its own address you
+  can bookmark or share. The panel button on the page puts it back in the side
+  panel, and the close button (or Esc) goes back to where you were. "Open in
+  OpenProject" has moved to a small footer under the comment box, with the
+  task's number and when it last changed, which also lifts the comment box off
+  the bottom of the screen.
+
+Behind the scenes:
+
+- Full downloads from OpenProject now fetch their pages in parallel. In between,
+  quick syncs ask only for tasks updated since the day before the last sync. If
+  OpenProject ever refuses that filter, biscuits falls back to a full download.
+- Each change to a person's cached copy gets a revision number, and the browser
+  asks for changes since its revision (`GET /api/changes`). The cached copy is
+  still a JSON file per account, now with its revisions; older files load and
+  get a full refresh on the next sync.
+- The task name box re-sizes when the panel's width changes, so it no longer
+  leaves a gap under the title.
+
 ## 0.10.0 (2026-12-07)
 
 - **Manage projects in biscuits** (#3469). Click the **+** next to "Projects" in
