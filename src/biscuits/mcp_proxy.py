@@ -106,10 +106,24 @@ def _error(msg, text):
     return {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32000, "message": text}}
 
 
+OLD_SETTINGS = ("OPENPROJECT_URL", "OPENPROJECT_API_KEY", "OPENPROJECT_ENV_FILE")
+
+
+def not_configured():
+    """What to tell a client that hasn't set biscuits mcp up."""
+    text = "biscuits mcp isn't configured: set BISCUITS_MCP_URL and BISCUITS_MCP_TOKEN_FILE"
+    if any(os.environ.get(v) for v in OLD_SETTINGS):
+        # The fallback to the direct server is gone (#3502): nothing reaches
+        # OpenProject outside biscuits by accident.
+        text += (". OPENPROJECT_* is set, but biscuits mcp no longer talks to OpenProject directly; "
+                 "use `biscuits mcp-direct` for that (break glass)")
+    return text
+
+
 def main():
     url, token = settings()
     if not (url and token):
-        sys.stderr.write("biscuits mcp: set BISCUITS_MCP_URL and BISCUITS_MCP_TOKEN_FILE (or BISCUITS_MCP_TOKEN)\n")
+        sys.stderr.write(f"biscuits mcp: {not_configured()}\n")
     else:
         sys.stderr.write(f"biscuits mcp: forwarding to {url}\n")
     for line in sys.stdin:
@@ -123,7 +137,7 @@ def main():
         if not isinstance(msg, dict):
             continue
         if not (url and token):
-            reply = _error(msg, "biscuits mcp isn't configured: set BISCUITS_MCP_URL and BISCUITS_MCP_TOKEN_FILE")
+            reply = _error(msg, not_configured())
         else:
             reply = _local_file(msg) or forward(url, token, msg)
         if reply is not None:

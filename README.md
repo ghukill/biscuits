@@ -321,9 +321,10 @@ endpoint and never talks to OpenProject. Standard library only, no config file.
 }
 ```
 
-**For now**, `biscuits mcp` with no `BISCUITS_MCP_URL` but with `OPENPROJECT_*`
-variables set runs `biscuits mcp-direct`, and says so on stderr, so setups from
-before this keep working until they're switched over.
+`biscuits mcp` never talks to OpenProject itself. Without `BISCUITS_MCP_URL` and a
+token it still starts, and every request gets a "not configured" error, even when
+`OPENPROJECT_*` variables are set. (Until #3502 it fell back to the direct server
+then.) To go straight to OpenProject on purpose, use `biscuits mcp-direct`.
 
 ### `biscuits mcp-direct`: break glass
 
