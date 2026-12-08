@@ -75,6 +75,9 @@ function paint() {
   autosize(el.querySelector(".p-title"));
 }
 
+// Fetch the open task's details again (after a sync brought news of it, #3473).
+export function reloadPane(id) { if (paneId === id && cache.has(id)) load(id); }
+
 async function load(id) {
   try {
     const d = await detail(id);

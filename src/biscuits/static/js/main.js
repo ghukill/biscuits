@@ -1,9 +1,9 @@
 // biscuits shell: boot, routing, sidebar, typeahead search, keyboard.
 
 import { $, $$, esc, avatar, hue, isTyping, friendlyDate, ICON, debounce } from "./util.js";
-import { S, post, loadSnapshot, refresh, onChange, activeProjects, archivedProjects, archivedInOP, workingRows, liveProject, row, toggleComplete } from "./store.js";
+import { S, post, loadSnapshot, sync, onWrite, onChange, activeProjects, archivedProjects, archivedInOP, workingRows, liveProject, row, toggleComplete } from "./store.js";
 import { setHandler, route, currentTask, openTask, closeTask, go, href } from "./nav.js";
-import { renderPane, wirePane, hooks, paneOpen, followId } from "./pane.js";
+import { renderPane, wirePane, hooks, paneOpen, followId, reloadPane } from "./pane.js";
 import { viewHome, viewPeople, viewProject, viewSearch, viewLog, viewArchived, searchIndex } from "./views.js";
 import { viewAll, patchAll, reselectAll, unmountAll } from "./all.js";
 import { viewAccount, viewAdmin } from "./admin.js";
@@ -123,10 +123,35 @@ function paintSync(state, msg) {
   $("#sync-text").textContent = msg ?? `Synced ${ago(Date.now() / 1000 - S.fetchedAt)}`;
 }
 setInterval(() => { if ($("#sync").classList.contains("ok")) paintSync("ok"); }, 30000);
-$("#sync-btn").addEventListener("click", async () => {
-  paintSync("busy", "Syncing…");
-  try { await refresh(); paintSync("ok"); } catch (e) { paintSync("err", "Sync failed"); $("#sync").title = e.message; }
-});
+
+// Keeping up to date (#3473). The server does a quick sync with OpenProject (only
+// what changed) and a full one at least hourly; the browser gets only what
+// changed. It syncs every AUTO_MS while the tab is visible, on coming back to
+// the tab, soon after each saved change, and on the Sync button.
+const AUTO_MS = 90_000, BACK_MS = 30_000, AFTER_WRITE_MS = 2_000;
+let lastTry = 0;
+let booted = false;
+async function runSync(mode, { manual = false } = {}) {
+  if (!booted) return;
+  lastTry = Date.now();
+  if (manual) paintSync("busy", "Syncing…");
+  try {
+    await sync(mode);
+    paintSync("ok");
+    $("#sync").title = "";
+  } catch (e) {
+    if (e.code) return; // no key, or locked out: the store and views say so
+    paintSync("err", "Sync failed");
+    $("#sync").title = e.message;
+  }
+}
+// Not while typing in the main view, or with a menu open: a redraw would lose it.
+const busyHere = () => (isTyping() && view.contains(document.activeElement)) || popoverOpen();
+function autoSync() { if (!document.hidden && !busyHere()) runSync("due"); }
+setInterval(() => { if (Date.now() - lastTry >= AUTO_MS) autoSync(); }, 15_000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastTry >= BACK_MS) autoSync(); });
+onWrite(debounce(() => runSync("now"), AFTER_WRITE_MS));
+$("#sync-btn").addEventListener("click", () => runSync("now", { manual: true }));
 
 // ---------- typeahead search ----------
 const q = $("#q"), ta = $("#typeahead");
@@ -229,6 +254,8 @@ onPicks(paintBar);
 // ---------- store -> UI ----------
 onChange((ev) => {
   if (ev.type === "idchange") followId(ev.from, ev.to);
+  // Someone changed the open task: fetch its description and activity again.
+  if (ev.sync && ev.ids?.includes(currentTask())) reloadPane(currentTask());
   if (ev.type === "delete") {
     unpick(ev.ids);
     // Replace, so Back doesn't reopen a task that's gone.
@@ -257,16 +284,8 @@ async function boot() {
   }
   paintSync("ok");
   render({});
-  // The server serves its cached copy instantly and refreshes in the
-  // background when stale; pick that up quietly a bit later.
-  if (Date.now() / 1000 - S.fetchedAt > 120) setTimeout(async () => {
-    const before = S.fetchedAt;
-    try { await loadSnapshot(); } catch (_) { return; }
-    if (S.fetchedAt > before) {
-      const rt = route();
-      if (rt.name === "all") patchAll({ type: "reload" }); else if (!OWN_DATA.has(rt.name)) renderView(rt);
-      renderPane(currentTask()); paintSidebar(rt); paintSync("ok");
-    }
-  }, 15000);
+  // The server answers with its saved copy straight away; now catch up.
+  booted = true;
+  runSync("due");
 }
 boot();

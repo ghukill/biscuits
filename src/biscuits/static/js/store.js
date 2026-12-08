@@ -10,8 +10,9 @@ const BASE = document.body.dataset.base;
 const HDRS = { "Content-Type": "application/json", "X-Biscuits": "1" };
 
 export const S = {
-  snap: null,
-  fetchedAt: 0,
+  snap: null,            // everything from the server besides the tasks
+  fetchedAt: 0,          // the server's last sync with OpenProject
+  since: null,           // the server revision this copy is at (#3473)
   rows: new Map(),       // id -> row
   kids: new Map(),       // parent id -> [child ids] (Asana/import order = id)
   statuses: new Map(),
@@ -55,28 +56,71 @@ export const getJSON = (p) => api(p);
 export const post = (p, body) => api(p, { method: "POST", body: JSON.stringify(body) });
 
 // ---------- loading ----------
-export function adopt(body) {
-  S.snap = body.data;
+// What comes with the tasks in every answer from the server.
+function adoptState(body) {
   S.fetchedAt = body.fetched_at;
+  S.since = body.since;
   if (body.writes) S.writes = body.writes;
   S.archived = new Set(body.archived_projects || []);
   S.sectionOrder = new Map((body.section_order || []).map((id, n) => [id, n]));
   if (body.account) S.account = body.account;
+}
+
+// Everything in S.snap besides the tasks: statuses, projects, people...
+function adoptMeta() {
   S.me = S.snap.me; S.meId = S.snap.me_id;
   S.statuses = new Map(S.snap.statuses.map((s) => [s.id, s]));
   S.priorities = [...S.snap.priorities].sort((a, b) => a.position - b.position);
   S.projects = new Map(S.snap.projects.map((p) => [p.id, p]));
   S.users = new Map((S.snap.users || []).map((u) => [u.id, u]));
   // Fall back to names seen on tasks if /users wasn't readable.
-  for (const r of S.snap.work_packages) {
+  for (const r of S.rows.values()) {
     if (r.assignee_id && !S.users.has(r.assignee_id)) S.users.set(r.assignee_id, { id: r.assignee_id, name: r.assignee });
   }
-  // Keep local-only rows and preview-edited rows across refreshes, so preview
-  // edits don't silently vanish when fresh data arrives.
-  const keep = [...S.rows.values()].filter((r) => r._local || r._preview);
+}
+
+// Rows the server's copy mustn't overwrite: unsaved and preview-edited rows, so
+// preview edits don't silently vanish when fresh data arrives, and rows with a
+// save under way or finished after `clock` (the server's answer may predate it).
+const saving = new Set();
+const savedAt = new Map(); // id -> writeClock when its last save came back
+let writeClock = 0;
+const ours = (r, clock) => r._local || r._preview || saving.has(r.id) || (savedAt.get(r.id) || 0) > clock;
+
+export function adopt(body, clock = writeClock) {
+  S.snap = body.data;
+  adoptState(body);
+  const keep = [...S.rows.values()].filter((r) => ours(r, clock));
   S.rows = new Map(S.snap.work_packages.map((r) => [r.id, r]));
   for (const r of keep) S.rows.set(r.id, r);
+  delete S.snap.work_packages; // S.rows is the one list of tasks from here on
+  adoptMeta();
   reindex();
+}
+
+// Fold in what changed since S.since (#3473). Returns what it touched.
+function adoptChanges(body, clock) {
+  adoptState(body);
+  if (body.meta) { Object.assign(S.snap, body.meta); adoptMeta(); }
+  const ids = [], gone = [];
+  let structural = false;
+  for (const srv of body.rows || []) {
+    const r = S.rows.get(srv.id);
+    if (!r) { S.rows.set(srv.id, srv); structural = true; ids.push(srv.id); continue; }
+    if (ours(r, clock)) continue;
+    if (r.parent_id !== srv.parent_id) structural = true;
+    Object.assign(r, srv);
+    ids.push(srv.id);
+  }
+  for (const id of body.gone || []) {
+    const r = S.rows.get(id);
+    if (!r || r._local) continue;
+    S.rows.delete(id);
+    S.justDone.delete(id);
+    gone.push(id);
+  }
+  if (structural || gone.length) reindex();
+  return { ids, gone, structural, meta: !!body.meta };
 }
 
 function reindex() {
@@ -93,7 +137,47 @@ function reindex() {
 const byOrder = (a, b) => (a < 0) - (b < 0) || (a < 0 ? b - a : a - b);
 
 export async function loadSnapshot() { adopt(await api("/api/snapshot")); }
-export async function refresh() { adopt(await api("/api/refresh", { method: "POST" })); emit({ type: "reload" }); }
+
+// Bring the browser up to date (#3473). mode "due": the server syncs with
+// OpenProject if its last sync is over a minute old; "now": it always does;
+// "": no OpenProject call, just pick up the server's own changes. Only what
+// changed comes back, unless the server says to take the whole copy.
+let syncing = null;
+export function sync(mode = "due") {
+  // One at a time. A "due" sync can share the one under way; the others mean
+  // "after what just happened", so they wait for it and then run.
+  if (syncing) return mode === "due" ? syncing : syncing.then(() => sync(mode), () => sync(mode));
+  const clock = writeClock;
+  syncing = (async () => {
+    const body = await api(`/api/changes?since=${encodeURIComponent(S.since || "")}&sync=${mode}`);
+    if (body.full) {
+      adopt(body, clock);
+      emit({ type: "reload", sync: true, ids: [] });
+      return { full: true, ids: [], gone: [] };
+    }
+    const d = adoptChanges(body, clock);
+    if (d.gone.length) emit({ type: "delete", sync: true, ids: d.gone });
+    if (d.structural || d.meta) emit({ type: "reload", sync: true, ids: d.ids });
+    else if (d.ids.length) emit({ type: "update", sync: true, ids: d.ids });
+    return d;
+  })().finally(() => { syncing = null; });
+  return syncing;
+}
+
+// Called after every change saved to OpenProject: main.js runs a quick sync
+// soon after, which picks up side effects such as a parent's dates.
+const writeHooks = new Set();
+export const onWrite = (fn) => writeHooks.add(fn);
+function wrote() { writeHooks.forEach((fn) => fn()); }
+
+// Mark tasks as being saved while `promise` runs, so a sync can't put back older data.
+async function whileSaving(ids, promise) {
+  ids.forEach((id) => saving.add(id));
+  try { return await promise; } finally {
+    writeClock++;
+    ids.forEach((id) => { saving.delete(id); savedAt.set(id, writeClock); });
+  }
+}
 
 // ---------- queries ----------
 export const row = (id) => S.rows.get(+id);
@@ -190,10 +274,11 @@ export async function update(id, changes, opts = {}) {
   }
   if (r._local) return; // unsaved preview row: nothing to send
   try {
-    const res = await api(`/api/wp/${r.id}`, { method: "POST", body: JSON.stringify({ changes }) });
+    const res = await whileSaving([r.id], api(`/api/wp/${r.id}`, { method: "POST", body: JSON.stringify({ changes }) }));
     if (res.sent && res.row) adoptServerRow(res.row);
     else if (!res.sent) previewNotice(r, res.reason);
     emit({ type: "update", ids: [r.id] });
+    if (res.sent) wrote();
   } catch (e) {
     applyLocal(r, prev);
     emit({ type: "update", ids: [r.id] });
@@ -221,7 +306,7 @@ export async function bulkUpdate(items, opts = {}) {
   emit({ type: "update", ids });
   let results;
   try {
-    results = (await api("/api/wp/bulk", { method: "POST", body: JSON.stringify({ items: touched }) })).results;
+    results = (await whileSaving(ids, api("/api/wp/bulk", { method: "POST", body: JSON.stringify({ items: touched }) }))).results;
   } catch (e) {
     for (const u of undo) applyLocal(row(u.id), u.changes);
     emit({ type: "update", ids });
@@ -238,6 +323,7 @@ export async function bulkUpdate(items, opts = {}) {
     else { previewNotice(r, res.reason); out.preview.push(res.id); }
   }
   emit({ type: "update", ids });
+  if (out.saved.length) wrote();
   const done = new Set([...out.saved, ...out.preview]);
   if (opts.undoLabel && done.size) {
     const label = typeof opts.undoLabel === "function" ? opts.undoLabel(done.size) : opts.undoLabel;
@@ -291,6 +377,7 @@ export async function create({ project_id, parent_id, subject, assignee_id, due 
       S.rows.set(res.row.id, res.row);
       reindex();
       emit({ type: "idchange", from: id, to: res.row.id, ids: [res.row.id] });
+      wrote();
       return res.row.id;
     }
     previewNotice(r, res.reason);
@@ -309,6 +396,7 @@ export async function comment(id, text) {
   if (r._local) return { sent: false };
   const res = await api(`/api/wp/${r.id}/comment`, { method: "POST", body: JSON.stringify({ text }) });
   if (!res.sent) previewNotice(r, res.reason);
+  else wrote();
   return res;
 }
 
@@ -333,6 +421,7 @@ export async function deleteTask(id) {
   reindex();
   emit({ type: "delete", ids: [r.id] });
   toast(`Deleted #${r.id} “${r.subject.slice(0, 60)}”`);
+  wrote();
   return true;
 }
 
@@ -359,6 +448,7 @@ export async function createSection(pid, name) {
     S.rows.set(res.row.id, res.row);
     reindex();
     emit({ type: "create", ids: [res.row.id] });
+    wrote();
   } catch (e) {
     toast(`Couldn't add the section: ${e.message}`, { kind: "error", ms: 8000 });
   }

@@ -20,6 +20,7 @@ Any of them accept ?task=<id> to open the task detail pane.
 JSON API:
   GET  /api/snapshot         Everything the UI needs (cached, see snapshot.py)
   POST /api/refresh          Re-pull the snapshot (GETs only)
+  GET  /api/changes          Sync, then only what changed since the browser's copy (#3473)
   GET  /api/wp/<id>          Live detail: description, attachments + activity feed
   POST /api/wp/<id>/attachments  Upload a file (multipart "file"), gated like other writes
   GET  /api/attachment/<id>  An attachment's contents, fetched with the person's key
@@ -105,16 +106,17 @@ def _gate_info():
     return {"mode": mode, "write_projects": sorted(projects), "all_projects": everything}
 
 
-def _snapshot_response():
-    op = current_op()
-    data, fetched_at, error = snapshot.get(current_user.id, op)
+def _answer(delta=None):
+    """The whole copy, or the changes in `delta`, with biscuits' own settings and data."""
+    data, fetched_at, error, since, full_at = snapshot.current(current_user.id)
     if data is None:  # a concurrent first fetch failed
         return jsonify(error=error or "No data from OpenProject yet"), 502
     visible = {p["id"] for p in data["projects"]}
     tasks = {r["id"] for r in data["work_packages"]}
-    return jsonify(
-        data=data,
+    body = dict(
+        since=since,
         fetched_at=fetched_at,
+        full_at=full_at,
         age_seconds=round(time.time() - fetched_at),
         stale_error=error,
         writes=_gate_info(),
@@ -122,6 +124,16 @@ def _snapshot_response():
         section_order=[s for s in sections.order() if s in tasks],
         account={"username": current_user.username, "is_admin": current_user.is_admin},
     )
+    if delta is None:
+        body.update(data=data, full=True)
+    else:
+        body.update(delta, full=False)  # delta's own since token goes with its rows
+    return jsonify(body)
+
+
+def _snapshot_response():
+    snapshot.get(current_user.id, current_op())
+    return _answer()
 
 
 @bp.get("/api/snapshot")
@@ -131,8 +143,25 @@ def api_snapshot():
 
 @bp.post("/api/refresh")
 def api_refresh():
+    """A full pull from OpenProject, then the whole copy."""
     snapshot.refresh(current_user.id, current_op())
     return _snapshot_response()
+
+
+@bp.get("/api/changes")
+def api_changes():
+    """What changed since the browser's `since` token (#3473). With sync=due it first
+    syncs with OpenProject if the last sync is over a minute old; with sync=now it
+    always does (the Sync button, and after edits). That's a quick sync unless a
+    full one is due (see snapshot.sync). When the token is too old or from
+    another copy, the answer is the whole copy instead, with full=true."""
+    op = current_op()
+    mode = request.args.get("sync", "")
+    if mode in ("due", "now"):
+        snapshot.sync(current_user.id, op, force=mode == "now")
+    else:
+        snapshot.get(current_user.id, op)
+    return _answer(snapshot.changes(current_user.id, request.args.get("since", "")))
 
 
 def _activity(a, names):
