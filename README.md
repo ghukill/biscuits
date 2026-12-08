@@ -222,10 +222,12 @@ refuses a token that belongs to an OpenProject admin. The session's MCP settings
 are written to `agent-mcp.json` in the data directory, mode 600, which keeps them
 out of `ps` and the session's environment.
 
-With `[agent] mcp_url` and `mcp_token_file`, the session reaches OpenProject through
-a biscuits server's MCP endpoint, below, as that token's account. It uses `biscuits
-mcp`, which reads the token from the file, so the token isn't copied anywhere. Without them it
-uses `biscuits mcp-direct`, straight to OpenProject.
+The session reaches OpenProject only through a biscuits server's MCP endpoint (below),
+as the account that owns the token: `[agent] mcp_url` and `mcp_token_file` are
+required, and `biscuits agent` won't start without them. It uses `biscuits mcp`, which
+reads the token from the file, so the token isn't copied anywhere. The `[agent]
+token` (the OpenProject key) is used only by the launcher, to check the account
+isn't an admin and to list its tasks. It never reaches the session.
 
 The session opens with the project's **On Deck** tasks: the open tasks directly
 under a top-level `[On Deck]` section. It reads each one, and its comments, before
@@ -321,9 +323,10 @@ endpoint and never talks to OpenProject. Standard library only, no config file.
 }
 ```
 
-**For now**, `biscuits mcp` with no `BISCUITS_MCP_URL` but with `OPENPROJECT_*`
-variables set runs `biscuits mcp-direct`, and says so on stderr, so setups from
-before this keep working until they're switched over.
+`biscuits mcp` never talks to OpenProject itself. Without `BISCUITS_MCP_URL` and a
+token it still starts, and every request gets a "not configured" error, even when
+`OPENPROJECT_*` variables are set. (Until #3502 it fell back to the direct server
+then.) To go straight to OpenProject on purpose, use `biscuits mcp-direct`.
 
 ### `biscuits mcp-direct`: break glass
 
@@ -404,6 +407,10 @@ task branch ──→ dev        throwaway, runs on the dev server for testing
 - **Task branches** start from `main`. To try one, merge it into `dev` and install
   that on the dev server: `uv tool install --force --reinstall . && biscuits restart`.
   `dev` is reset to `main` from time to time, so never build on it.
+- **Programs on T480 that other people rely on** (Frank Lab's pi) don't use that
+  install, so a dev deploy never changes them. They run `biscuits mcp` from a
+  **client install** of the latest release at `~/.local/share/biscuits-client/`,
+  which the release updates once prod is up.
 - **Once a task is approved,** its own branch is merged to `main`, not `dev`. Tasks
   can be approved one at a time, in any order.
 - **A release** ships what's on `main`. It bumps the version (minor for anything

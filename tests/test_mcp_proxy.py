@@ -114,11 +114,13 @@ def test_not_configured_says_what_to_set(tmp_path):
     assert not (tmp_path / "home").exists()  # it didn't create a biscuits directory
 
 
-def test_old_setups_still_work_for_now_and_are_told_to_switch(tmp_path):
-    env = clean_env(tmp_path, OPENPROJECT_URL="https://op.test", OPENPROJECT_API_KEY="k")
-    (listing,), stderr = run([msg(1, "tools/list")], env, tmp_path)
-    assert "add_attachment" in [t["name"] for t in listing["result"]["tools"]]
-    assert "talking to OpenProject directly" in stderr
+def test_old_openproject_settings_dont_reach_openproject(tmp_path):
+    env = clean_env(tmp_path, OPENPROJECT_URL="http://127.0.0.1:9", OPENPROJECT_API_KEY="k")
+    (reply,), stderr = run([msg(1, "tools/list")], env, tmp_path)
+    assert "result" not in reply
+    for text in (reply["error"]["message"], stderr):
+        assert "BISCUITS_MCP_URL" in text and "biscuits mcp-direct" in text
+    assert "talking to OpenProject directly" not in stderr
 
 
 def test_it_imports_only_the_standard_library():

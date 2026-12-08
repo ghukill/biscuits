@@ -83,24 +83,19 @@ def write_mcp_config(cfg: config.Config) -> Path:
     """Write the session's MCP config, which holds the key, privately.
 
     A file rather than a flag, so the key stays out of `ps`, and rather than the
-    environment, so it isn't handed to every command the session runs. With
-    [agent] mcp_url, the session goes through that biscuits server; otherwise it
-    talks to OpenProject directly.
+    environment, so it isn't handed to every command the session runs. The session
+    always goes through the biscuits server at [agent] mcp_url, never straight to
+    OpenProject (#3502).
     """
     path = cfg.data_dir / "agent-mcp.json"
     cfg.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)  # in case the file was already there
-    if cfg.agent.mcp_url:
-        # Through biscuits, as the account the token belongs to. `biscuits mcp`
-        # reads the token from its file, so it's never copied anywhere else.
-        server = {"command": sys.executable, "args": ["-m", "biscuits", "mcp"],
-                  "env": {"BISCUITS_MCP_URL": cfg.agent.mcp_url,
-                          "BISCUITS_MCP_TOKEN_FILE": str(cfg.agent.mcp_token_file)}}
-    else:
-        # Not set up for that yet: straight to OpenProject, outside biscuits.
-        server = {"command": sys.executable, "args": ["-m", "biscuits", "mcp-direct"],
-                  "env": {"OPENPROJECT_URL": cfg.op_url, "OPENPROJECT_API_KEY": cfg.agent.token}}
+    # As the biscuits account the token belongs to. `biscuits mcp` reads the token
+    # from its file, so it's never copied anywhere else.
+    server = {"command": sys.executable, "args": ["-m", "biscuits", "mcp"],
+              "env": {"BISCUITS_MCP_URL": cfg.agent.mcp_url,
+                      "BISCUITS_MCP_TOKEN_FILE": str(cfg.agent.mcp_token_file)}}
     with os.fdopen(fd, "w") as f:
         json.dump({"mcpServers": {"openproject": server}}, f)
     return path
@@ -114,7 +109,12 @@ def launch() -> None:
     claude = shutil.which("claude")
     if claude is None:
         raise config.ConfigError("Can't find the `claude` command on your PATH.")
-    if cfg.agent.mcp_token_file and not cfg.agent.mcp_token_file.is_file():
+    if not cfg.agent.mcp_url:
+        raise config.ConfigError(
+            f"{cfg.path}: [agent] needs mcp_url and mcp_token_file. The session goes through "
+            "biscuits, never straight to OpenProject. Make a token with "
+            "`biscuits tokens add ACCOUNT --name agent-session --out FILE`. See config.example.toml.")
+    if not cfg.agent.mcp_token_file.is_file():
         raise config.ConfigError(
             f"[agent] mcp_token_file {cfg.agent.mcp_token_file} doesn't exist. "
             "Make one with `biscuits tokens add ... --out FILE`.")

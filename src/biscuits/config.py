@@ -42,8 +42,9 @@ class AgentConfig:
     workdir: Path | None
     docs: Path | None
     # The biscuits MCP endpoint the session uses, and a file holding a biscuits API
-    # token for it. Without them the session talks to OpenProject directly
-    # (`biscuits mcp-direct`).
+    # token for it. `biscuits agent` won't start without them (#3502), but they're
+    # checked there rather than here, so a config without them still loads for
+    # everything else.
     mcp_url: str | None = None
     mcp_token_file: Path | None = None
 

@@ -272,18 +272,9 @@ def mcp_stdio():
     $BISCUITS_MCP_TOKEN_FILE to a file holding a biscuits API token (see
     `biscuits tokens add`).
 
-    For now, with no $BISCUITS_MCP_URL but OpenProject credentials in the
-    environment, it runs `biscuits mcp-direct` instead and says so, so existing
-    setups keep working until they're switched over.
+    It never talks to OpenProject itself, even when $OPENPROJECT_* is set: that's
+    what `biscuits mcp-direct` is for, as break glass.
     """
-    if not os.environ.get("BISCUITS_MCP_URL") and any(
-            os.environ.get(v) for v in ("OPENPROJECT_URL", "OPENPROJECT_API_KEY", "OPENPROJECT_ENV_FILE")):
-        sys.stderr.write("biscuits mcp: no BISCUITS_MCP_URL, but OpenProject credentials are set, so this is "
-                         "talking to OpenProject directly, outside biscuits. Switch to BISCUITS_MCP_URL, "
-                         "or use `biscuits mcp-direct` to mean it.\n")
-        from . import mcp_server  # reads the credentials on import, so only load it here
-
-        return mcp_server.main()
     from . import mcp_proxy
 
     mcp_proxy.main()

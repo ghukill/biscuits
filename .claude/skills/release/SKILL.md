@@ -84,6 +84,17 @@ build back. Show admin its whole output, not a summary. If it rolled back, the
 release is still tagged and pushed but **not live**. Say so plainly, and don't
 re-tag. Fix the problem in a patch release.
 
+Once prod is up on the new version, and only then, update T480's **client install**.
+Frank Lab's pi runs `biscuits mcp` from it, so it follows releases, never `dev`:
+
+```sh
+uv pip install --python ~/.local/share/biscuits-client --reinstall-package biscuits \
+    "biscuits @ git+file://$PWD@vX.Y.Z"
+~/.local/share/biscuits-client/bin/biscuits --version   # X.Y.Z
+```
+
+If prod rolled back, leave the client install on the previous version.
+
 Use SSH on the VM only to run these commands. Don't read its config or data.
 
 ## 7. Afterwards
@@ -95,4 +106,5 @@ Use SSH on the VM only to run these commands. Don't read its config or data.
 - Planning docs: the Status row in the planning `README.md`, and the roadmap entry
   for each task.
 - MCP sessions that are already running (e.g. the Mattermost assistant) keep the old
-  code until they restart. Mention this if the release changed `biscuits mcp`.
+  code until they restart. Mention this if the release changed `biscuits mcp`. They
+  pick up the client install from step 6 when they restart.
