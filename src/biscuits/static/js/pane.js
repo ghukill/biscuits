@@ -1,4 +1,5 @@
-// Asana-style task detail pane (slides in on the right).
+// Asana-style task detail pane (slides in on the right), which is also the task
+// page (#3467): on /task/<id> the same element moves into the main view.
 // Shows snapshot data instantly, then loads description + activity live.
 // Blocks re-render independently so typing in one never gets clobbered.
 
@@ -6,7 +7,7 @@ import { $, esc, h, avatar, friendlyDate, shortDate, longDate, dueClass, hue, ag
 import { S, row, children, ancestors, update, toggleComplete, create, comment, detail, attach, liveProject, isSection, sectionTitle, deleteTask } from "./store.js";
 import { toast, statusPill, confirmBox } from "./ui.js";
 import { pickFor, expanded, saveExpanded } from "./list.js";
-import { openTask, closeTask, href, go } from "./nav.js";
+import { openTask, closeTask, href, go, openPage, leavePage, taskPage } from "./nav.js";
 
 const pane = () => $("#pane");
 const cache = new Map();     // id -> {description, activities, attachments, live, at}
@@ -16,6 +17,14 @@ let editingDesc = false;
 export const hooks = { step: () => {} };
 
 export function paneOpen() { return paneId != null; }
+
+// Put the pane in the main view as a page (`host`), or back at the side.
+export function placePane(host) {
+  const el = pane();
+  document.body.classList.toggle("task-page", !!host);
+  if (host) { if (el.parentElement !== host) host.replaceChildren(el); return; }
+  if (el.parentElement !== document.body) document.body.insertBefore(el, $("#toasts"));
+}
 export function paneTaskId() { return paneId; }
 
 export function renderPane(id) {
@@ -56,10 +65,11 @@ function skeleton() {
       <div class="p-sec" data-b="subtasks"></div>
       <div class="p-sec p-activity" data-b="activity"></div>
     </div>
-    <div class="p-compose" data-b="compose"></div>`;
+    <div class="p-compose" data-b="compose"></div>
+    <div class="p-foot" data-b="foot"></div>`;
 }
 
-const BLOCKS = { top, banner, crumbs, title, fields, desc, files, subtasks, activity, compose };
+const BLOCKS = { top, banner, crumbs, title, fields, desc, files, subtasks, activity, compose, foot };
 
 function paint() {
   const el = pane();
@@ -95,12 +105,14 @@ function top(r) {
   return `<button class="btn complete ${r.done ? "on" : ""}" data-act="complete" type="button">${ICON.check}<span>${r.done ? "Completed" : "Mark complete"}</span></button>
     <span class="p-mode ${live ? "live" : "preview"}" title="${live ? "Edits to this project are saved to OpenProject" : "This project isn't write-enabled yet: edits are a preview only"}">${live ? "Live" : "Preview"}</span>
     <span class="p-spacer"></span>
-    <button class="icon-btn" data-act="prev" title="Previous task (↑)">${ICON.up}</button>
-    <button class="icon-btn" data-act="next" title="Next task (↓)">${ICON.down}</button>
+    ${taskPage() ? "" : `<button class="icon-btn" data-act="prev" title="Previous task (↑)">${ICON.up}</button>
+    <button class="icon-btn" data-act="next" title="Next task (↓)">${ICON.down}</button>`}
+    ${r._local ? "" : taskPage()
+      ? `<button class="icon-btn" data-act="side" title="Open in the side panel">${ICON.panel}</button>`
+      : `<a class="icon-btn" href="${href(`/task/${r.id}`)}" data-act="page" title="Open as a page">${ICON.expand}</a>`}
     <button class="icon-btn" data-act="copy" title="Copy task link">${ICON.link}</button>
-    ${r._local ? "" : `<a class="icon-btn" href="${esc(S.snap.op_url)}/work_packages/${r.id}" target="_blank" rel="noopener" title="Open in OpenProject">${ICON.ext}</a>`}
     ${live && !isSection(r) ? `<button class="icon-btn danger" data-act="delete" title="Delete task">${ICON.trash}</button>` : ""}
-    <button class="icon-btn" data-act="close" title="Close details (Esc)">${ICON.x}</button>`;
+    <button class="icon-btn" data-act="close" title="${taskPage() ? "Close (Esc)" : "Close details (Esc)"}">${ICON.x}</button>`;
 }
 
 function banner(r) {
@@ -318,6 +330,16 @@ function activity(r) {
     ${html || `<div class="muted">${showAll ? "No activity yet." : "No comments yet."}${!showAll && changes ? ` <a href="#" data-act="tab-all">Show ${changes} changes</a>` : ""}</div>`}`;
 }
 
+// A quiet footer under the comment box: the task's number, when it last
+// changed, and the way into OpenProject for those who need it (#3467).
+function foot(r) {
+  if (r._local) return `<span>Not saved to OpenProject</span>`;
+  return `<span class="wp-id">#${r.id}</span>
+    ${r.updated_at ? `<span title="${esc(longDate(r.updated_at.slice(0, 10)))}">Updated ${esc(ago(r.updated_at))}</span>` : ""}
+    <span class="p-spacer"></span>
+    <a href="${esc(S.snap.op_url)}/work_packages/${r.id}" target="_blank" rel="noopener">Open in OpenProject ${ICON.ext}</a>`;
+}
+
 function compose(r) {
   if (r.can_comment === false) return `<span class="muted">You don't have permission to comment on this task.</span>`;
   return `${avatar(S.me, "sm")}<textarea class="p-comment" rows="1" placeholder="Add a comment…" data-act="comment"></textarea><button class="btn sm primary" data-act="send" type="button">Comment</button>`;
@@ -393,6 +415,13 @@ async function saveDesc() {
 
 export function wirePane() {
   const el = pane();
+  // The title box is sized to its text, which depends on the pane's width: redo
+  // it while the pane slides open, and on moving between side and page (#3467).
+  let lastW = 0;
+  new ResizeObserver(([e]) => {
+    const w = Math.round(e.contentRect.width);
+    if (w !== lastW) { lastW = w; autosize(el.querySelector(".p-title")); }
+  }).observe(el);
   el.addEventListener("click", async (e) => {
     const t = e.target;
     const r = row(paneId);
@@ -410,11 +439,14 @@ export function wirePane() {
     const st = t.closest(".st-row");
     if (a === "complete") return toggleComplete(r.id);
     if (a === "close") return closeTask();
+    // Open as a page; a plain click stays in this tab, Ctrl/Cmd-click opens a new one.
+    if (a === "page") { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); return openPage(r.id); }
+    if (a === "side") return leavePage({ project: r.project_id, keepOpen: true });
     if (a === "delete") return askDelete(act, r);
     if (a === "prev") return hooks.step(-1);
     if (a === "next") return hooks.step(1);
     if (a === "copy") {
-      await copyText(location.origin + href(`/project/${r.project_id}`, { task: r.id }));
+      await copyText(location.origin + (taskPage() ? href(`/task/${r.id}`) : href(`/project/${r.project_id}`, { task: r.id })));
       return toast("Task link copied");
     }
     if (a === "desc-edit" && !t.closest("a")) { editingDesc = true; paint(); const ta = el.querySelector(".p-desc-edit"); ta.focus(); autosize(ta); return; }

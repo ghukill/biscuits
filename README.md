@@ -7,6 +7,18 @@ in with their own account and acts in OpenProject as themselves. biscuits keeps 
 snapshot of what each person can see and does its tree-building, filtering and
 search locally. Every OpenProject call goes through the server.
 
+## The task pane and task pages
+
+Clicking a task opens it in a pane on the right (`?task=<id>` on any view). The
+expand button at the top of the pane opens the same task as a page of its own,
+at `/task/<id>`; Ctrl/Cmd-click opens it in a new tab. On a task page, the panel
+button goes back to the view it came from with the task in the side pane, and
+the close button (or Esc) goes back without it. Opened from a link, it goes back
+to the task's project. The copy-link button copies whichever form you're on.
+
+The footer under the comment box shows the task's number and when it last
+changed, and holds the "Open in OpenProject" link.
+
 ## Install
 
 Requires [uv](https://docs.astral.sh/uv/). Python 3.11+ is handled by uv.

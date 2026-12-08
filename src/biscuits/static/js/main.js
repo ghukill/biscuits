@@ -2,8 +2,8 @@
 
 import { $, $$, esc, avatar, hue, isTyping, friendlyDate, ICON, debounce } from "./util.js";
 import { S, post, loadSnapshot, refresh, onChange, activeProjects, archivedProjects, archivedInOP, workingRows, liveProject, row, toggleComplete } from "./store.js";
-import { setHandler, route, currentTask, openTask, closeTask, go, href } from "./nav.js";
-import { renderPane, wirePane, hooks, paneOpen, followId } from "./pane.js";
+import { setHandler, route, currentTask, openTask, closeTask, go, href, taskPage, setPageProject } from "./nav.js";
+import { renderPane, wirePane, hooks, paneOpen, followId, placePane } from "./pane.js";
 import { viewHome, viewPeople, viewProject, viewSearch, viewLog, viewArchived, searchIndex } from "./views.js";
 import { viewAll, patchAll, reselectAll, unmountAll } from "./all.js";
 import { viewAccount, viewAdmin } from "./admin.js";
@@ -20,11 +20,16 @@ function routeKey(rt) { return `${rt.name}:${rt.id || ""}:${rt.name === "project
 // These fetch their own data and hold forms: store changes mustn't redraw them.
 // The bulk edit screen holds a half-filled form too.
 // So do the project settings screens (#3469).
-const OWN_DATA = new Set(["log", "admin", "account", "bulk", "settings", "newproject"]);
+// A task page is the pane itself, which redraws on its own (#3467).
+const OWN_DATA = new Set(["log", "admin", "account", "bulk", "settings", "newproject", "task"]);
 
 function renderView(rt) {
   if (rt.name !== "all") unmountAll();
+  // The pane moves into the view on a task page, and back out before any other
+  // view replaces what's there.
+  placePane(rt.name === "task" ? view : null);
   switch (rt.name) {
+    case "task": return; // renderPane fills it
     case "my": return viewPeople(view, S.meId, { mine: true });
     case "people": return rt.id === S.meId ? viewPeople(view, S.meId, { mine: true }) : viewPeople(view, rt.id);
     case "project": return viewProject(view, rt.id, rt.q);
@@ -48,6 +53,7 @@ function renderWithoutData(rt) {
   // The account and admin screens don't need task data, and an admin with no key
   // yet has to be able to reach the screen that gives them one.
   view.dataset.key = "";
+  placePane(null);
   if (rt.name === "account" || rt.name === "admin") renderView(rt);
   else if (bootError) view.innerHTML = `<div class="error-box">${esc(bootError)}</div>`;
   document.title = titleFor(rt) + " · biscuits";
@@ -84,6 +90,7 @@ function titleFor(rt) {
   if (rt.name === "project") return (S.projects.get(rt.id) || {}).name || "Project";
   if (rt.name === "settings") return `${(S.projects.get(rt.id) || {}).name || "Project"} settings`;
   if (rt.name === "people") return (S.users.get(rt.id) || {}).name || "People";
+  if (rt.name === "task") return (row(rt.id) || {}).subject || `Task #${rt.id}`;
   return { bulk: "Bulk edit", newproject: "New project", my: "My tasks", all: "All tasks", search: "Search", log: "Write log", archived: "Archived projects", admin: "Accounts", account: "My account" }[rt.name] || "Home";
 }
 
@@ -176,6 +183,7 @@ function step(dir) {
   if (el) el.scrollIntoView({ block: "nearest" });
 }
 hooks.step = step;
+setPageProject(() => (row(taskPage()) || {}).project_id);
 
 document.addEventListener("keydown", (e) => {
   if (popoverOpen()) return;
@@ -186,7 +194,8 @@ document.addEventListener("keydown", (e) => {
     if (picked.size && route().name !== "bulk") { clearPicks(); return; }
   }
   if (isTyping()) return;
-  if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "j" || e.key === "k") && !e.altKey && !e.metaKey && !e.ctrlKey) {
+  // On a task page there's no list to move through; the arrows scroll.
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "j" || e.key === "k") && !e.altKey && !e.metaKey && !e.ctrlKey && !taskPage()) {
     e.preventDefault(); step(e.key === "ArrowDown" || e.key === "j" ? 1 : -1); return;
   }
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && currentTask()) { e.preventDefault(); toggleComplete(currentTask()); return; }
