@@ -81,6 +81,12 @@ class StubOP:
                       {"id": 1, "name": "Non member"}]
         self.memberships = {}    # id -> membership element (see membership())
         self.role_filters_ok = True  # False: /roles refuses filters, like an older build
+        # Syncing (#3473)
+        self.hidden_wps = set()  # of work packages 1 and 2, the ones left out of the list
+        self.updated_wps = []    # what a quick sync's updatedAt filter finds
+        self.updated_filters = []  # the updatedAt filters asked for
+        self.refuse_updated = False  # True: answer the updatedAt filter with a 400
+        self.wp_sorts = []       # the sortBy of each /work_packages page asked for
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -118,7 +124,19 @@ class StubOP:
                 sees = (lambda n: n in who["wps"]) if who else (lambda n: True)
                 admin = who is None or who.get("admin")
                 if path == "/work_packages":
-                    return self._send(collection(*[wp(n, n) for n in (1, 2) if sees(n)], *stub.extra_wps))
+                    flt = self._query("filters")
+                    stub.wp_sorts.append(self._query("sortBy"))
+                    if "updatedAt" in flt:
+                        stub.updated_filters.append(json.loads(flt))
+                        if stub.refuse_updated:
+                            return self._send({"message": "bad filter"}, 400)
+                        els = list(stub.updated_wps)
+                    else:
+                        els = [wp(n, n) for n in (1, 2) if sees(n) and n not in stub.hidden_wps] + stub.extra_wps
+                    size = int(self._query("pageSize") or 0) or max(len(els), 1)
+                    page = int(self._query("offset") or 1)
+                    return self._send({"total": len(els),
+                                       "_embedded": {"elements": els[(page - 1) * size:page * size]}})
                 if path.startswith("/work_packages/"):
                     n = int(path.split("/")[2])
                     if not sees(n):

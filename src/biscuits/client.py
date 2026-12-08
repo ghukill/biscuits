@@ -14,8 +14,12 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from . import config as _config
+
+# Pages of a collection fetched side by side (see OP.get_all).
+PAGE_WORKERS = 6
 
 
 class OPError(RuntimeError):
@@ -95,22 +99,37 @@ class OP:
         except urllib.error.URLError as e:
             raise OPError(f"GET {urllib.parse.urlsplit(url).path} -> {e.reason}") from e
 
-    def get_all(self, path, params=None, page_size=100):
+    def get_all(self, path, params=None, page_size=100, workers=PAGE_WORKERS):
         """Fetch every element of a collection.
+
+        The first page gives the total, then the rest are fetched in parallel
+        (#3473): one after another, a full pull of ~23 pages took 13–28 s.
 
         OP quirk: `offset` is a 1-based PAGE NUMBER, not a row offset. Also note
         /work_packages applies a default open-only filter unless `filters` is
-        passed explicitly (pass filters='[]' for everything).
+        passed explicitly (pass filters='[]' for everything). Pass a stable
+        `sortBy` (e.g. by id) so pages fetched side by side don't overlap.
         """
-        out, page = [], 1
-        while True:
-            p = dict(params or {}, pageSize=page_size, offset=page)
-            d = self.get(path, p)
-            els = d.get("_embedded", {}).get("elements", [])
-            out += els
-            if not els or page * page_size >= d.get("total", 0):
-                return out
-            page += 1
+        def page(n):
+            d = self.get(path, dict(params or {}, pageSize=page_size, offset=n))
+            return d.get("_embedded", {}).get("elements", []), d.get("total", 0)
+
+        out, total = page(1)
+        pages = -(-total // page_size) if out else 1
+        if pages > 1:
+            with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+                for els, _ in ex.map(page, range(2, pages + 1)):
+                    out += els
+        # Rows shift between pages if something changes mid-pull: keep each once.
+        seen, unique = set(), []
+        for e in out:
+            key = e.get("id") if isinstance(e, dict) else None
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            unique.append(e)
+        return unique
 
 
 def capable(op, action, context, principal_id):

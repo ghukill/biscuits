@@ -7,6 +7,24 @@ in with their own account and acts in OpenProject as themselves. biscuits keeps 
 snapshot of what each person can see and does its tree-building, filtering and
 search locally. Every OpenProject call goes through the server.
 
+## Keeping up to date
+
+An open biscuits tab syncs with OpenProject on its own. You shouldn't need to
+think about it:
+
+- every 90 seconds while the tab is visible, and when you come back to the tab
+- about 2 seconds after you save a change, so side effects such as a parent's
+  dates show up
+- when you click the sync button next to "Synced … ago"
+
+A sync is usually a **quick** one. biscuits asks OpenProject only for tasks
+updated since the day before its last sync (the `updatedAt` filter works in
+whole days), plus the project list. The browser then gets only the tasks that
+changed, not the whole copy. At least once an hour, the next sync is a **full**
+one instead. It fetches everything (pages side by side) and is the only way to
+notice tasks deleted in OpenProject, or ones you can no longer see. If
+OpenProject ever refuses the quick filter, biscuits falls back to a full sync.
+
 ## Install
 
 Requires [uv](https://docs.astral.sh/uv/). Python 3.11+ is handled by uv.
@@ -82,8 +100,8 @@ mis-pasted key can't attribute someone's edits to the wrong person.
 
 **Offboarding.** Disable the account and tick "also lock in OpenProject". Locking
 kills the key at once, everywhere. If someone is locked directly in OpenProject,
-biscuits drops its copy of their data the next time it refreshes, about two minutes
-at most while they're active, and shows them an "ask your admin" message.
+biscuits drops its copy of their data at their next sync, within about two minutes
+while they have biscuits open, and shows them an "ask your admin" message.
 
 **HTTPS.** biscuits runs on plain HTTP, and shows a small note on every page when
 the connection isn't HTTPS. That includes a VPN such as Tailscale: it does encrypt
@@ -108,7 +126,7 @@ By default, everything biscuits keeps lives next to the config file:
 | File | What |
 |---|---|
 | `config.toml` | Settings and secrets |
-| `snapshots/<account id>.json` | Each person's cached OpenProject data, so restarts show data immediately |
+| `snapshots/<account id>.json` | Each person's cached OpenProject data, with its sync revisions, so restarts show data immediately |
 | `write-log.jsonl` | Audit log of every edit, sent or not |
 | `biscuits.db` | Accounts (with encrypted keys), API token hashes, archived projects and section order. SQLite, migrated automatically |
 | `agent-mcp.json` | The `biscuits agent` session's MCP settings, including its key or token |
@@ -424,7 +442,7 @@ uv run biscuits --config ./dev/config.toml serve
 | `mcp_proxy.py` | `biscuits mcp`, the stdio client for the endpoint. Standard library only |
 | `mcp_server.py` | `biscuits mcp-direct`, break glass. Standalone: standard library only, no config, and its own writes outside the gate |
 | `tokens.py` | API tokens for MCP clients (hashes only) |
-| `snapshot.py` | Per-account snapshot caches, with Asana-section detection |
+| `snapshot.py` | Per-account snapshot caches: full and quick syncs, revisions for changes-only updates, Asana-section detection |
 | `db.py`, `migrations/` | biscuits' own SQLite database and its Alembic migrations |
 | `projects.py` | Project settings and members, read with the person's key (the changes are in `writes.py`) |
 | `archive.py` | Archived projects (a biscuits flag; OpenProject isn't touched) |

@@ -3,7 +3,7 @@
 // person may do; these screens only hide what we know they can't.
 
 import { $, esc, hue, avatar, ICON } from "./util.js";
-import { S, getJSON, post, loadSnapshot, emit } from "./store.js";
+import { S, getJSON, post, sync } from "./store.js";
 import { go, href } from "./nav.js";
 import { toast } from "./ui.js";
 
@@ -22,10 +22,10 @@ function head(title, sub, tools = "", h = 0) {
   return `<div class="vhead"><div class="vtitle"><span class="ptile-ic big" style="--h:${h}">${ICON.gear}</span><div><h1>${esc(title)}</h1><div class="muted">${sub}</div></div></div><div class="vtools">${tools}</div></div>`;
 }
 
-// After a project write, pick up the server's patched snapshot so the sidebar
-// and project view show the change without a full refresh from OpenProject.
+// After a project write, pick up the server's patched copy so the sidebar
+// and project view show the change without asking OpenProject again.
 async function reloadProjects() {
-  try { await loadSnapshot(); emit({ type: "reload" }); } catch (_) { /* the next refresh will have it */ }
+  try { await sync(""); } catch (_) { /* the next sync will have it */ }
 }
 
 const notSaved = (res) => `Not saved to OpenProject: ${res.reason || "preview"}.`;
