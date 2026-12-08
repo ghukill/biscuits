@@ -56,11 +56,11 @@ encryption_key = "a-fernet-key"
 # workdir = "/path/to/biscuits"
 # Planning docs kept outside the repo, if any. The session can read and edit them.
 # docs = "/path/to/planning/biscuits"
-# The biscuits MCP endpoint the session goes through, and a file holding a
-# biscuits API token for the agent's biscuits account
+# Required: the biscuits MCP endpoint the session goes through, and a file holding
+# a biscuits API token for the agent's biscuits account
 # (`biscuits tokens add biscuits-agent --name agent-session --out FILE`).
-# Set both or neither. Without them, the session talks to OpenProject directly
-# (`biscuits mcp-direct`).
+# `biscuits agent` won't start without both: the session never talks to
+# OpenProject directly.
 # mcp_url = "http://your-biscuits-host:8000/mcp"
 # mcp_token_file = "~/.biscuits/agent-session.token"
 

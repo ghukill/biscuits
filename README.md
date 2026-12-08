@@ -222,10 +222,12 @@ refuses a token that belongs to an OpenProject admin. The session's MCP settings
 are written to `agent-mcp.json` in the data directory, mode 600, which keeps them
 out of `ps` and the session's environment.
 
-With `[agent] mcp_url` and `mcp_token_file`, the session reaches OpenProject through
-a biscuits server's MCP endpoint, below, as that token's account. It uses `biscuits
-mcp`, which reads the token from the file, so the token isn't copied anywhere. Without them it
-uses `biscuits mcp-direct`, straight to OpenProject.
+The session reaches OpenProject only through a biscuits server's MCP endpoint (below),
+as the account that owns the token: `[agent] mcp_url` and `mcp_token_file` are
+required, and `biscuits agent` won't start without them. It uses `biscuits mcp`, which
+reads the token from the file, so the token isn't copied anywhere. The `[agent]
+token` (the OpenProject key) is used only by the launcher, to check the account
+isn't an admin and to list its tasks. It never reaches the session.
 
 The session opens with the project's **On Deck** tasks: the open tasks directly
 under a top-level `[On Deck]` section. It reads each one, and its comments, before
