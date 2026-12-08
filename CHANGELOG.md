@@ -3,6 +3,23 @@
 Each release of biscuits, newest first. A release is the only thing that changes
 the version, and every release goes to prod. See "Releases" in `README.md`.
 
+## 0.11.1 (2026-12-08)
+
+- **Everything that reaches OpenProject now goes through biscuits** (#3502).
+  Assistants such as the Frank Lab bot and the biscuits agent can no longer bypass
+  biscuits' write rules and write log by accident. Nothing changes in the app.
+
+Behind the scenes:
+- `biscuits mcp` no longer falls back to the direct server when only
+  `OPENPROJECT_*` is set. It answers "not configured" and points to
+  `biscuits mcp-direct`, which is still there as break glass.
+- `biscuits agent` won't start without `[agent] mcp_url` and `mcp_token_file`, so
+  agent sessions never use `mcp-direct`. This is checked at launch, so a config
+  without them still loads for everything else.
+- Frank Lab's pi runs `biscuits mcp` from a client install pinned to the latest
+  release (`~/.local/share/biscuits-client`), not the dev install. The release
+  routine updates it once prod is up.
+
 ## 0.11.0 (2026-12-07)
 
 - **Biscuits keeps itself up to date** (#3473). You no longer need to remember
