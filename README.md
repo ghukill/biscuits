@@ -407,6 +407,10 @@ task branch ──→ dev        throwaway, runs on the dev server for testing
 - **Task branches** start from `main`. To try one, merge it into `dev` and install
   that on the dev server: `uv tool install --force --reinstall . && biscuits restart`.
   `dev` is reset to `main` from time to time, so never build on it.
+- **Programs on T480 that other people rely on** (Frank Lab's pi) don't use that
+  install, so a dev deploy never changes them. They run `biscuits mcp` from a
+  **client install** of the latest release at `~/.local/share/biscuits-client/`,
+  which the release updates once prod is up.
 - **Once a task is approved,** its own branch is merged to `main`, not `dev`. Tasks
   can be approved one at a time, in any order.
 - **A release** ships what's on `main`. It bumps the version (minor for anything
